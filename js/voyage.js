@@ -1,3 +1,4 @@
+import { portExposure } from './voyage-clock.js';
 import { prepareRain } from './voyage-rain.js';
 import { prepareFlags, prepareSails, prepareTelltale, voyageWind } from './voyage-flags.js';
 const BASE = new URL('../themes/pirate-voyage/', import.meta.url);
@@ -195,9 +196,18 @@ export async function voyageScene(canvas, base=BASE) {
   const ocean=document.createElement('canvas');
   ocean.width=seaWidth; ocean.height=Math.round(seaWidth*9/16);
   const oceanCtx=ocean.getContext('2d');
-  function blendSea(t, distance, warm, storm, evening, roughness, rain) {
+  function blendSea(t, distance, warm, storm, evening, roughness, rain, departureTurn) {
     // The final passage pans across one continuous horizon as the ship turns west.
-    if (evening!=null) return eveningSea(t,distance,roughness,rain,1-evening);
+    if (evening!=null) {
+      if (departureTurn>=1) return eveningSea(t,distance,roughness,rain,1-evening);
+      const anchorage=warmWater(t,distance,roughness,rain);
+      if (departureTurn<=0) return anchorage;
+      oceanCtx.drawImage(anchorage,0,0);
+      oceanCtx.globalAlpha=departureTurn;
+      oceanCtx.drawImage(eveningSea(t,distance,roughness,rain,1-evening),0,0);
+      oceanCtx.globalAlpha=1;
+      return ocean;
+    }
     if (storm>0) {
       if (storm>=1) return tempest(t,distance,roughness,rain);
       oceanCtx.drawImage(warmWater(t,distance,roughness,rain),0,0);
@@ -540,8 +550,10 @@ export async function voyageScene(canvas, base=BASE) {
     const distance=leg*(legSeconds-ramp)+speedIntegral;
     // Harbor walls shelter short breakers. Offshore rain, exposed headlands
     // and the squall build up to the full storm surface on the same clock.
-    const roughness=clamp((.28+.44*(1-warm)+.96*storm+.54*fairSwell)*(1-.83*shelter));
-    const surface=blendSea(t,distance,warm,storm,leg===3 ? evening : null,roughness,rain);
+    const harborShelter=1-portExposure(leg,position);
+    const waterShelter=Math.max(.91*harborShelter,protectedWater,leg===3 ? arrival*.68 : 0);
+    const roughness=clamp((.28+.44*(1-warm)+.96*storm+.54*fairSwell)*(1-.83*waterShelter));
+    const surface=blendSea(t,distance,warm,storm,leg===3 ? evening : null,roughness,rain,between(progress,.025,.14));
     c.drawImage(surface,-52,-30,1384,780);
     const travel=1.7*speedIntegral;
     // Kilometres beyond the quay, the distant ridge barely changes bearing.

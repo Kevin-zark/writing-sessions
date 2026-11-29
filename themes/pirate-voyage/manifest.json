@@ -129,7 +129,7 @@
   "sailing": {
    "src": "under-sail.mp3",
    "gain": 2,
-   "character": "water"
+   "character": "underway-water"
   },
   "shore": {
    "src": "anchorage.mp3",

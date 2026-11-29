@@ -20,3 +20,12 @@ export function passageCueTime(plan, leg, fraction) {
   }
   return spans.at(-1)?.end;
 }
+
+// Passage seconds from the mooring to exposed water at each port.
+const harborPassages = [75, 120, 95, 105];
+export function portExposure(leg, course) {
+  const clearing = course / harborPassages[leg];
+  const entering = leg < 3 ? (1500 - course) / harborPassages[leg + 1] : 1;
+  const u = Math.max(0, Math.min(1, clearing, entering));
+  return u * u * (3 - 2 * u);
+}

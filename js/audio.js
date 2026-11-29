@@ -1,4 +1,4 @@
-import { passageCueTime } from './voyage-clock.js';
+import { passageCueTime, passageTime, portExposure } from './voyage-clock.js';
 import { FADE, buildMusicRuns, musicAt, busAt, layersAt, layerOffset, cosLerp, chimesFrom, lvlOf, wheelMotion, wheelPosition } from './sync.js';
 
 // Web Audio session soundtrack: synthesized chimes, music chain with dip-to-quiet fades,
@@ -223,10 +223,16 @@ export class SessionAudio {
         n.s.playbackRate.linearRampToValueAtTime(rate * speed, at);
       }
       this._railReflections(motion, t, when);
-    } else if (character === 'weather' || character === 'water') {
+    } else if (character === 'weather' || character === 'water' || character === 'underway-water') {
       // Slow, unrelated swells keep fixed-duration field loops from breathing together.
-      const swell = time => 1 + .14 * Math.sin(time / 13.7 + k.length)
-        + .08 * Math.sin(time / 31.1 + k.charCodeAt(0));
+      const swell = time => {
+        const variation = 1 + .14 * Math.sin(time / 13.7 + k.length)
+          + .08 * Math.sin(time / 31.1 + k.charCodeAt(0));
+        if (character !== 'underway-water') return variation;
+        const span = this.plan.legSpans.find(s => s.start <= time && time < s.end);
+        const exposure = span ? portExposure(span.leg, passageTime(this.plan, span.leg, time)) : 0;
+        return variation * (.14 + .86 * exposure);
+      };
       const levelAt = time => {
         const left = Math.floor(time / 5) * 5;
         return swell(left) + (swell(left + 5) - swell(left)) * (time - left) / 5;
