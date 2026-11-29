@@ -21,11 +21,18 @@ function waterSurface(image, width, viewWidth=image.width) {
       const w=surface.width, h=surface.height;
       const origin=(image.width-viewWidth)*heading;
       ctx.drawImage(image,origin,0,viewWidth,image.height,0,0,w,h);
-      // One affine sample of the original water keeps the fine horizontal
-      // crests intact. Pin the upper edge at the horizon as the swell passes.
+      // Advance two overlapping views of the water toward the rail. Both
+      // expand from the bow bearing on the horizon, leaving the sky fixed.
+      const age=distance%3, other=(age+1.5)%3;
+      const weight=ease(1-Math.abs(age-1.5)/1.5);
       const lift=(1-.78*shelter)*(.0035*Math.sin(t*.84)+.002*Math.sin(t*.57));
-      ctx.drawImage(image,origin,image.height/2,viewWidth,image.height/2,
-        0,h/2,w,h*(.505+lift));
+      for (const [elapsed,opacity] of [[other,1],[age,weight]]) {
+        const scale=1+elapsed*.16;
+        ctx.globalAlpha=opacity;
+        ctx.drawImage(image,origin,image.height/2,viewWidth,image.height/2,
+          .61*w*(1-scale),h/2,w*scale,h*(.505+lift)*scale);
+      }
+      ctx.globalAlpha=1;
       return surface;
     };
   }
@@ -43,6 +50,11 @@ function waterSurface(image, width, viewWidth=image.width) {
     vec4 seaSample(vec2 q){
       return texture2D(sea,vec2(seaWindow.x+clamp(q.x,0.,1.)*seaWindow.y,q.y));
     }
+    vec3 movingWater(vec2 q,float depth,float age){
+      vec2 bow=vec2(.61,.5);
+      float ratio=1./(1.+age*.24*depth);
+      return seaSample(bow+(q-bow)*ratio).rgb;
+    }
     void main(){
       float d=clamp((uv.y-.5)*2.,0.,1.);
       // Backtrace a small displacement on a single exposure. Keep the spatial
@@ -54,9 +66,10 @@ function waterSurface(image, width, viewWidth=image.width) {
       float swell=d*(1.-.82*shelter);
       q.x+=swell*(.0031*cos(wave)+.0012*cos(cross));
       q.y+=swell*(.0057*sin(wave)+.0022*sin(cross));
-      float advance=sin(distanceClock*.33+d*4.);
-      q+=swell*.0038*advance*vec2(uv.x-.61,d);
-      vec3 col=seaSample(q).rgb;
+      float age=mod(distanceClock,3.);
+      float other=mod(age+1.5,3.);
+      float weight=smoothstep(0.,1.,1.-abs(age-1.5)/1.5);
+      vec3 col=mix(movingWater(q,d,other),movingWater(q,d,age),weight);
       col*=1.+swell*(.026*cos(wave)-.012*cos(cross));
       // Resolve impacts only on the nearby surface. Each cell has its own
       // onset, centre and lifetime; a passing ring briefly tilts reflected light.
@@ -491,13 +504,14 @@ export async function voyageScene(canvas, base=BASE) {
     const open=underway*(1-.77*warm+2.1*storm+fairSwell)*set*(1-.78*shelter);
     seaMotion=open;
     const phase=t*.68+.28*Math.sin(t*.23)+.34*Math.sin(t*.095);
-    const swell=Math.sin(phase);
+    const deckSwell=underway*(1-.77*warm+2.1*storm);
+    const swell=Math.sin(t*.68+.16*Math.sin(t*.23));
     const cross=Math.sin(t*.47+1.1);
-    const roll=(.30+.70*open)*(.019*swell+.009*cross+.0018*Math.sin(t*1.7));
-    const lift=(.35+.65*open)*(6*Math.sin(phase-.8)+3*cross);
+    const roll=(.30+.70*deckSwell)*(.019*swell+.009*cross+.0018*Math.sin(t*1.7));
+    const lift=(.35+.65*deckSwell)*(6*Math.sin(t*.68-.8)+3*cross);
     eyeX=.32*cross+.15*swell;
     eyeHeight=3.8+.15*swell;
-    const lean=3*Math.sin(phase-.5)+1.8*cross;
+    const lean=3*Math.sin(t*.68-.5)+1.8*cross;
     c.save(); c.translate(640,354+lift); c.rotate(roll); c.translate(-640,-354);
     const evening=leg===3 ? between(progress,.37,.93) : 0;
     // Integrate a linear acceleration and braking ramp on each passage.
