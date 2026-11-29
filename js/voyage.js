@@ -132,15 +132,28 @@ export async function voyageScene(canvas, base=BASE) {
   const seaWidth=Math.min(sea.width,Math.max(canvas.width,1280,Math.round(screen.width*(devicePixelRatio||1))));
   const water=waterSurface(sea,seaWidth), warmWater=waterSurface(sunny,seaWidth);
   const tempest=waterSurface(art.storm,seaWidth), eveningSea=waterSurface(art['sunset-horizon'],seaWidth,sunny.width);
-  function lightDeck(filter) {
+  function lightPlate(image,filter,sunset=false) {
     const plate=document.createElement('canvas');
-    plate.width=foredeck.width; plate.height=foredeck.height;
+    plate.width=image.width; plate.height=image.height;
     const g=plate.getContext('2d'); g.filter=filter;
-    g.drawImage(foredeck,0,0,plate.width,plate.height); return plate;
+    g.drawImage(image,0,0);
+    if (sunset) {
+      g.filter='none';
+      g.globalCompositeOperation='source-atop';
+      const light=g.createLinearGradient(0,0,plate.width,plate.height*.15);
+      light.addColorStop(0,'rgba(255,165,87,.19)');
+      light.addColorStop(.48,'rgba(228,139,111,.08)');
+      light.addColorStop(1,'rgba(68,64,96,.18)');
+      g.fillStyle=light; g.fillRect(0,0,plate.width,plate.height);
+    }
+    return plate;
   }
-  const sunDeck=lightDeck('sepia(.22) saturate(1.24) brightness(1.18)');
-  const duskDeck=lightDeck('sepia(.35) saturate(1.3) brightness(.90)');
-  const wetDeck=lightDeck('saturate(.72) brightness(.69) contrast(1.12)');
+  const sunDeck=lightPlate(foredeck,'sepia(.22) saturate(1.24) brightness(1.18)');
+  const duskDeck=lightPlate(foredeck,'sepia(.39) saturate(1.22) brightness(.89)',true);
+  const wetDeck=lightPlate(foredeck,'saturate(.72) brightness(.69) contrast(1.12)');
+  const duskBeach=lightPlate(art.beach,'sepia(.28) saturate(.95) brightness(.9)',true);
+  const duskRidge=lightPlate(art.isles,'sepia(.38) saturate(.72) brightness(.78)',true);
+  const duskSign=lightPlate(art.sign,'sepia(.22) brightness(.9)',true);
   const decks=new Map([foredeck,sunDeck,duskDeck,wetDeck].map(image=>{
     const plate=document.createElement('canvas');
     plate.width=image.width; plate.height=image.height;
@@ -228,7 +241,7 @@ export async function voyageScene(canvas, base=BASE) {
   };
   function landfall(name, approach, t) {
     if (approach<=0) return;
-    const img=flags(art[name],wind,windTime), berth=berths[name];
+    const img=name==='beach' ? duskBeach : flags(art[name],wind,windTime), berth=berths[name];
     // Keep the photographed shore at its native detail scale at the berth.
     const range=(name==='beach' ? 89 : 78)+920*(1-approach)**1.4;
     // Follow the channel on a shallow diagonal. Nearby moorings change bearing
@@ -237,7 +250,7 @@ export async function voyageScene(canvas, base=BASE) {
     const ridge=project(center+berth.ridge,range+525);
     const ridgeWidth=555*ridge.scale;
     c.save(); c.globalAlpha=ease(approach*6)*.64;
-    vessel(art.isles,ridge.x-ridgeWidth/2,ridge.y,ridgeWidth,0);
+    vessel(name==='beach' ? duskRidge : art.isles,ridge.x-ridgeWidth/2,ridge.y,ridgeWidth,0);
     c.globalAlpha=ease(approach*6);
     function shorePoint(u) {
       const bend=berth.skew*(u-.5)+6*Math.cos(u*Math.PI*2+.5);
@@ -303,7 +316,7 @@ export async function voyageScene(canvas, base=BASE) {
     if (name==='beach') {
       const peg=shorePoint(.36), h=7.5*peg.scale;
       const w=h*art.sign.width/art.sign.height;
-      c.drawImage(art.sign,peg.x-w/2,peg.y-h,w,h);
+      c.drawImage(duskSign,peg.x-w/2,peg.y-h,w,h);
     }
     c.restore();
   }
@@ -348,9 +361,12 @@ export async function voyageScene(canvas, base=BASE) {
 
   function passShip(image,x,w,proximity,t,forward=false) {
     if (x>1340 || x+w*1.5 < -52) return;
+    const hullLength=image===merchant ? 42 : forward ? 34 : 51;
     image=flags(image,wind,windTime);
     const response=(.25+.75*proximity)*(.45+.55*seaMotion);
-    const bob=374+30*proximity+3.4*response*Math.sin(t*.72+2);
+    // Eye height above the sea and apparent hull length determine how far
+    // below the horizon the keel falls, even at the first distant sighting.
+    const bob=horizon+w/hullLength*(eyeHeight+.23*response*Math.sin(t*.72+2));
     const heel=.012*response*Math.sin(t*.62+.8);
     // Project stations along the keel at their respective ranges. The ends
     // foreshorten on different bearings as the ship crosses our heading.
@@ -389,7 +405,9 @@ export async function voyageScene(canvas, base=BASE) {
     c.lineWidth=.9;
     for (let i=0;i<65;i++) {
       const u=(i/65+t*.35)%1, spread=Math.sin(i*61.27);
-      const px=x+w*(forward ? .09-u*.28 : .91+u*.28), py=bob+w*.41*heel+u*(1+spread*3)+Math.sin(i+t);
+      const stern=forward ? -.41 : .41;
+      const px=x+w*(.5+stern+Math.sign(stern)*u*.28);
+      const py=bob+w*stern*(heel+pitch-(bob-horizon)*Math.sin(yaw)/785)+u*(1+spread*3)+Math.sin(i+t);
       const opacity=.27*Math.sin(Math.PI*u)**.75*(.65+.35*proximity);
       c.strokeStyle='rgba(202,215,210,'+opacity+')';
       c.beginPath(); c.moveTo(px,py); c.lineTo(px+2+u*3,py+.3); c.stroke();
@@ -436,7 +454,7 @@ export async function voyageScene(canvas, base=BASE) {
     if (!race) for (const event of events) {
       const age=t-event;
       if (age<0 || age>14) continue;
-      const y=374+30*near;
+      const y=horizon+w*eyeHeight/34;
       for (let k=0;k<8;k++) {
         const delay=k*.085, dt=age-delay;
         if (dt<0) continue;

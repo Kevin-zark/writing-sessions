@@ -49,6 +49,56 @@
    "usedAs": [
     "rain_glass"
    ]
+  },
+  {
+   "kind": "music",
+   "title": "Harbor Lanterns",
+   "author": "fullslopstudios (Suno)"
+  },
+  {
+   "kind": "music",
+   "title": "Harbor Lanterns (II)",
+   "author": "fullslopstudios (Suno)"
+  },
+  {
+   "kind": "music",
+   "title": "Cannon Smoke and Canvas",
+   "author": "fullslopstudios (Suno)"
+  },
+  {
+   "kind": "music",
+   "title": "Cannon Smoke and Canvas (II)",
+   "author": "fullslopstudios (Suno)"
+  },
+  {
+   "kind": "music",
+   "title": "Through the Black Squall",
+   "author": "fullslopstudios (Suno)"
+  },
+  {
+   "kind": "music",
+   "title": "Through the Black Squall (II)",
+   "author": "fullslopstudios (Suno)"
+  },
+  {
+   "kind": "music",
+   "title": "Racing the Maelstrom",
+   "author": "fullslopstudios (Suno)"
+  },
+  {
+   "kind": "music",
+   "title": "Racing the Maelstrom (II)",
+   "author": "fullslopstudios (Suno)"
+  },
+  {
+   "kind": "music",
+   "title": "The Diner at the End of the Seven Seas",
+   "author": "fullslopstudios (Suno)"
+  },
+  {
+   "kind": "music",
+   "title": "The Diner at the End of the Seven Seas (II)",
+   "author": "fullslopstudios (Suno)"
   }
  ],
  "schema": 3,
@@ -191,7 +241,20 @@
   {
    "id": "passage-1",
    "title": "The Caribbean crossing",
-   "music": [],
+   "music": [
+    {
+     "title": "Harbor Lanterns",
+     "src": "audio/harbor-lanterns-1.mp3",
+     "artist": "fullslopstudios",
+     "mixGain": 0.403
+    },
+    {
+     "title": "Harbor Lanterns (II)",
+     "src": "audio/harbor-lanterns-2.mp3",
+     "artist": "fullslopstudios",
+     "mixGain": 0.442
+    }
+   ],
    "ambience": [
     {
      "layer": "sailing",
@@ -423,12 +486,26 @@
       }
      ]
     }
-   ]
+   ],
+   "pairedScore": true
   },
   {
    "id": "passage-2",
    "title": "The pursuit",
-   "music": [],
+   "music": [
+    {
+     "title": "Cannon Smoke and Canvas",
+     "src": "audio/cannon-smoke-and-canvas-1.mp3",
+     "artist": "fullslopstudios",
+     "mixGain": 0.376
+    },
+    {
+     "title": "Cannon Smoke and Canvas (II)",
+     "src": "audio/cannon-smoke-and-canvas-2.mp3",
+     "artist": "fullslopstudios",
+     "mixGain": 0.343
+    }
+   ],
    "ambience": [
     {
      "layer": "sailing",
@@ -677,12 +754,26 @@
      "layer": "volley",
      "gain": 0.95
     }
-   ]
+   ],
+   "pairedScore": true
   },
   {
    "id": "passage-3",
    "title": "The hermit’s chart",
-   "music": [],
+   "music": [
+    {
+     "title": "Through the Black Squall",
+     "src": "audio/through-the-black-squall-1.mp3",
+     "artist": "fullslopstudios",
+     "mixGain": 0.363
+    },
+    {
+     "title": "Through the Black Squall (II)",
+     "src": "audio/through-the-black-squall-2.mp3",
+     "artist": "fullslopstudios",
+     "mixGain": 0.335
+    }
+   ],
    "ambience": [
     {
      "layer": "sailing",
@@ -914,12 +1005,38 @@
       }
      ]
     }
-   ]
+   ],
+   "pairedScore": true
   },
   {
    "id": "passage-4",
    "title": "The race to Split Rock",
-   "music": [],
+   "music": [
+    {
+     "title": "Racing the Maelstrom",
+     "src": "audio/racing-the-maelstrom-1.mp3",
+     "artist": "fullslopstudios",
+     "mixGain": 0.427
+    },
+    {
+     "title": "Racing the Maelstrom (II)",
+     "src": "audio/racing-the-maelstrom-2.mp3",
+     "artist": "fullslopstudios",
+     "mixGain": 0.422
+    },
+    {
+     "title": "The Diner at the End of the Seven Seas",
+     "src": "audio/the-diner-at-the-end-of-the-seven-seas-1.mp3",
+     "artist": "fullslopstudios",
+     "mixGain": 0.412
+    },
+    {
+     "title": "The Diner at the End of the Seven Seas (II)",
+     "src": "audio/the-diner-at-the-end-of-the-seven-seas-2.mp3",
+     "artist": "fullslopstudios",
+     "mixGain": 0.427
+    }
+   ],
    "ambience": [
     {
      "layer": "sailing",
@@ -1159,7 +1276,9 @@
       }
      ]
     }
-   ]
+   ],
+   "pairedScore": true,
+   "arrivalMusicIndex": 2
   }
  ]
 }
