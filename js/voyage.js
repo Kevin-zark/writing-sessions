@@ -11,43 +11,28 @@ function ease(x) { x = clamp(x); return x * x * (3 - 2 * x); }
 
 // Advect a photographic water surface in perspective. Displacement vanishes
 // at the horizon, with independent cross swells and shorter wind-driven chop.
-function waterSurface(image, width, viewWidth=image.width, storm=false) {
+function waterSurface(image, width, viewWidth=image.width) {
   const surface = document.createElement('canvas');
   surface.width=width; surface.height=Math.round(width*9/16);
   const gl = surface.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: true });
   if (!gl) {
     const ctx=surface.getContext('2d');
-    return (t,distance,shelter,rain,heading=1) => {
+    return (t,distance,roughness,rain,heading=1) => {
       const w=surface.width, h=surface.height;
       const origin=(image.width-viewWidth)*heading;
       ctx.drawImage(image,origin,0,viewWidth,image.height,0,0,w,h);
-      if (storm) {
-        const age=distance%6, other=(distance+3)%6, focus=.61*w;
-        for (const [seconds,opacity] of [[other,1],[age,1-Math.abs(age-3)/3]]) {
-          ctx.globalAlpha=opacity;
-          for (let y=h/2; y<h; y+=3) {
-            const d=(2*y-h)/h, range=3.7/Math.max(.014,d);
-            const ratio=range/(range+1.7*seconds);
-            const swell=Math.sin(.63*(range+distance*1.7)-.81*t);
-            const basin=1-.70*shelter;
-            const sourceY=(.5+(y/h-.5+d*.018*swell*basin)*ratio*basin)*image.height;
-            ctx.drawImage(image,focus/w*(1-ratio)*image.width,Math.min(image.height-4,sourceY),
-              image.width*ratio,4,0,y,w,3.1);
-          }
-        }
-        ctx.globalAlpha=1;
-        return surface;
-      }
-      // Advance two overlapping views of the water toward the rail. Both
-      // expand from the bow bearing on the horizon, leaving the sky fixed.
-      const age=distance%3, other=(age+1.5)%3;
-      const weight=ease(1-Math.abs(age-1.5)/1.5);
-      const lift=(1-.78*shelter)*(.0035*Math.sin(t*.84)+.002*Math.sin(t*.57));
-      for (const [elapsed,opacity] of [[other,1],[age,weight]]) {
-        const scale=1+elapsed*.16;
+      const age=distance%6, other=(distance+3)%6;
+      for (const [seconds,opacity] of [[other,1],[age,1-Math.abs(age-3)/3]]) {
         ctx.globalAlpha=opacity;
-        ctx.drawImage(image,origin,image.height/2,viewWidth,image.height/2,
-          .61*w*(1-scale),h/2,w*scale,h*(.505+lift)*scale);
+        for (let y=h/2; y<h; y+=3) {
+          const d=(2*y-h)/h, range=3.7/Math.max(.014,d);
+          const ratio=range/(range+(0.5+1.2*roughness)*seconds);
+          const swell=Math.sin(.63*(range+distance*1.7)-.81*t);
+          const sourceY=(.5+(y/h-.5+d*.018*swell*roughness)*ratio)*image.height;
+          const sourceH=3*image.height/h*ratio;
+          ctx.drawImage(image,origin+.61*viewWidth*(1-ratio),Math.min(image.height-sourceH,sourceY),
+            viewWidth*ratio,sourceH,0,y,w,3.1);
+        }
       }
       ctx.globalAlpha=1;
       return surface;
@@ -62,15 +47,13 @@ function waterSurface(image, width, viewWidth=image.width, storm=false) {
   const program = gl.createProgram();
   gl.attachShader(program, shader(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 uv; void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}'));
   gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `precision highp float;
-    ${storm ? '#define STORM' : ''}
-    varying vec2 uv; uniform sampler2D sea; uniform float time; uniform float distanceClock; uniform float shelter; uniform float rainfall;
+    varying vec2 uv; uniform sampler2D sea; uniform float time; uniform float distanceClock; uniform float roughness; uniform float rainfall;
     uniform vec2 seaWindow;
     vec4 seaSample(vec2 q){
       return texture2D(sea,vec2(seaWindow.x+clamp(q.x,0.,1.)*seaWindow.y,q.y));
     }
-    #ifdef STORM
     vec3 underway(vec2 q,float range,float age){
-      float ratio=range/(range+age*1.7);
+      float ratio=range/(range+age*mix(.5,1.7,roughness));
       vec2 focus=vec2(.61,.5);
       return seaSample(focus+(q-focus)*ratio).rgb;
     }
@@ -85,11 +68,11 @@ function waterSurface(image, width, viewWidth=image.width, storm=false) {
       float longWave=dot(world,k1)-time*.81;
       float crossWave=dot(world,k2)-time*1.08;
       float ripple=dot(world,k3)-time*1.62;
-      float amplitude=smoothstep(.012,.13,d);
+      float amplitude=roughness*smoothstep(.012,.13,d);
       float height=.29*sin(longWave)+.13*sin(crossWave)+.045*sin(ripple);
       vec2 slope=.29*k1*cos(longWave)+.13*k2*cos(crossWave)+.045*k3*cos(ripple);
       q.y+=amplitude*d*height*.069;
-      q.x+=d*.009*slope.x;
+      q.x+=roughness*d*.009*slope.x;
       q.x=1.-abs(mod(q.x,2.)-1.);
       float age=mod(distanceClock,6.);
       float other=mod(distanceClock+3.,6.);
@@ -100,35 +83,12 @@ function waterSurface(image, width, viewWidth=image.width, storm=false) {
       vec2 seaPatch=world*vec2(.059,.105)+vec2(.12*slope.y,.08*slope.x);
       vec2 folded=1.-abs(mod(seaPatch,2.)-1.);
       vec3 grain=seaSample(vec2(.09+.78*folded.x,.75+.22*folded.y)).rgb;
-      float nearWater=smoothstep(.07,.49,d);
+      float nearWater=roughness*roughness*smoothstep(.07,.49,d);
       col=mix(col,grain,.33*nearWater);
       col+=vec3(.24,.27,.27)*smoothstep(.38,.66,grain.g)*nearWater;
       float facing=dot(slope,vec2(-.45,.84));
       col*=1.+amplitude*(.10*facing+.035*height);
       col+=vec3(.030,.036,.039)*amplitude*smoothstep(.045,.32,facing);
-    #else
-    vec3 movingWater(vec2 q,float depth,float age){
-      vec2 bow=vec2(.61,.5);
-      float ratio=1./(1.+age*.24*depth);
-      return seaSample(bow+(q-bow)*ratio).rgb;
-    }
-    void main(){
-      float d=clamp((uv.y-.5)*2.,0.,1.);
-      // Backtrace a small displacement on a single exposure. Keep the spatial
-      // gradients bounded even at the horizon so adjacent crests cannot fold
-      // over one another or stretch a row of sun glints down the screen.
-      vec2 q=uv;
-      float wave=uv.x*11.+d*13.-time*.93+.24*sin(d*7.-time*.31);
-      float cross=uv.x*19.-d*8.+time*.67;
-      float swell=d*(1.-.82*shelter);
-      q.x+=swell*(.0031*cos(wave)+.0012*cos(cross));
-      q.y+=swell*(.0057*sin(wave)+.0022*sin(cross));
-      float age=mod(distanceClock,3.);
-      float other=mod(age+1.5,3.);
-      float weight=smoothstep(0.,1.,1.-abs(age-1.5)/1.5);
-      vec3 col=mix(movingWater(q,d,other),movingWater(q,d,age),weight);
-      col*=1.+swell*(.026*cos(wave)-.012*cos(cross));
-    #endif
       // Resolve impacts only on the nearby surface. Each cell has its own
       // onset, centre and lifetime; a passing ring briefly tilts reflected light.
       if (rainfall>0. && d>.12) {
@@ -162,13 +122,13 @@ function waterSurface(image, width, viewWidth=image.width, storm=false) {
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);
   const clock=gl.getUniformLocation(program,'time');
   const distanceClock=gl.getUniformLocation(program,'distanceClock');
-  const shelterUniform=gl.getUniformLocation(program,'shelter');
+  const roughnessUniform=gl.getUniformLocation(program,'roughness');
   const rainUniform=gl.getUniformLocation(program,'rainfall');
   const seaWindow=gl.getUniformLocation(program,'seaWindow');
   const span=viewWidth/image.width;
-  const render=(t,distance,shelter,rain,heading=1)=>{
+  const render=(t,distance,roughness,rain,heading=1)=>{
     gl.uniform2f(seaWindow,(1-span)*heading,span);
-    gl.uniform1f(rainUniform,rain); gl.uniform1f(shelterUniform,shelter); gl.uniform1f(clock,t); gl.uniform1f(distanceClock,distance); gl.drawArrays(gl.TRIANGLE_STRIP,0,4); return surface; };
+    gl.uniform1f(rainUniform,rain); gl.uniform1f(roughnessUniform,roughness); gl.uniform1f(clock,t); gl.uniform1f(distanceClock,distance); gl.drawArrays(gl.TRIANGLE_STRIP,0,4); return surface; };
   render.dispose=()=>gl.getExtension('WEBGL_lose_context')?.loseContext();
   return render;
 }
@@ -202,7 +162,7 @@ export async function voyageScene(canvas, base=BASE) {
   // sea surfaces headroom for a fullscreen resize after playback has begun.
   const seaWidth=Math.min(sea.width,Math.max(canvas.width,1280,Math.round(screen.width*(devicePixelRatio||1))));
   const water=waterSurface(sea,seaWidth), warmWater=waterSurface(sunny,seaWidth);
-  const tempest=waterSurface(art.storm,seaWidth,art.storm.width,true), eveningSea=waterSurface(art['sunset-horizon'],seaWidth,sunny.width);
+  const tempest=waterSurface(art.storm,seaWidth), eveningSea=waterSurface(art['sunset-horizon'],seaWidth,sunny.width);
   function lightPlate(image,filter,sunset=false) {
     const plate=document.createElement('canvas');
     plate.width=image.width; plate.height=image.height;
@@ -235,19 +195,19 @@ export async function voyageScene(canvas, base=BASE) {
   const ocean=document.createElement('canvas');
   ocean.width=seaWidth; ocean.height=Math.round(seaWidth*9/16);
   const oceanCtx=ocean.getContext('2d');
-  function blendSea(t, distance, warm, storm, evening, shelter, rain) {
+  function blendSea(t, distance, warm, storm, evening, roughness, rain) {
     // The final passage pans across one continuous horizon as the ship turns west.
-    if (evening!=null) return eveningSea(t,distance,shelter,rain,1-evening);
+    if (evening!=null) return eveningSea(t,distance,roughness,rain,1-evening);
     if (storm>0) {
-      if (storm>=1) return tempest(t,distance,shelter,rain);
-      oceanCtx.drawImage(warmWater(t,distance,shelter,rain),0,0);
-      oceanCtx.globalAlpha=storm; oceanCtx.drawImage(tempest(t,distance,shelter,rain),0,0); oceanCtx.globalAlpha=1;
+      if (storm>=1) return tempest(t,distance,roughness,rain);
+      oceanCtx.drawImage(warmWater(t,distance,roughness,rain),0,0);
+      oceanCtx.globalAlpha=storm; oceanCtx.drawImage(tempest(t,distance,roughness,rain),0,0); oceanCtx.globalAlpha=1;
       return ocean;
     }
-    if (warm<=0) return water(t,distance,shelter,rain);
-    if (warm>=1) return warmWater(t,distance,shelter,rain);
-    oceanCtx.drawImage(water(t,distance,shelter,rain),0,0);
-    oceanCtx.globalAlpha=warm; oceanCtx.drawImage(warmWater(t,distance,shelter,rain),0,0); oceanCtx.globalAlpha=1;
+    if (warm<=0) return water(t,distance,roughness,rain);
+    if (warm>=1) return warmWater(t,distance,roughness,rain);
+    oceanCtx.drawImage(water(t,distance,roughness,rain),0,0);
+    oceanCtx.globalAlpha=warm; oceanCtx.drawImage(warmWater(t,distance,roughness,rain),0,0); oceanCtx.globalAlpha=1;
     return ocean;
   }
 
@@ -578,7 +538,10 @@ export async function voyageScene(canvas, base=BASE) {
       : position>legSeconds-ramp ? legSeconds-ramp-(legSeconds-position)**2/(2*ramp)
       : position-ramp/2;
     const distance=leg*(legSeconds-ramp)+speedIntegral;
-    const surface=blendSea(t,distance,warm,storm,leg===3 ? evening : null,shelter,rain);
+    // Harbor walls shelter short breakers. Offshore rain, exposed headlands
+    // and the squall build up to the full storm surface on the same clock.
+    const roughness=clamp((.28+.44*(1-warm)+.96*storm+.54*fairSwell)*(1-.83*shelter));
+    const surface=blendSea(t,distance,warm,storm,leg===3 ? evening : null,roughness,rain);
     c.drawImage(surface,-52,-30,1384,780);
     const travel=1.7*speedIntegral;
     // Kilometres beyond the quay, the distant ridge barely changes bearing.
