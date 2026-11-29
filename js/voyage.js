@@ -361,12 +361,9 @@ export async function voyageScene(canvas, base=BASE) {
 
   function passShip(image,x,w,proximity,t,forward=false) {
     if (x>1340 || x+w*1.5 < -52) return;
-    const hullLength=image===merchant ? 42 : forward ? 34 : 51;
     image=flags(image,wind,windTime);
     const response=(.25+.75*proximity)*(.45+.55*seaMotion);
-    // Eye height above the sea and apparent hull length determine how far
-    // below the horizon the keel falls, even at the first distant sighting.
-    const bob=horizon+w/hullLength*(eyeHeight+.23*response*Math.sin(t*.72+2));
+    const bob=374+30*proximity+3.4*response*Math.sin(t*.72+2);
     const heel=.012*response*Math.sin(t*.62+.8);
     // Project stations along the keel at their respective ranges. The ends
     // foreshorten on different bearings as the ship crosses our heading.
@@ -405,9 +402,7 @@ export async function voyageScene(canvas, base=BASE) {
     c.lineWidth=.9;
     for (let i=0;i<65;i++) {
       const u=(i/65+t*.35)%1, spread=Math.sin(i*61.27);
-      const stern=forward ? -.41 : .41;
-      const px=x+w*(.5+stern+Math.sign(stern)*u*.28);
-      const py=bob+w*stern*(heel+pitch-(bob-horizon)*Math.sin(yaw)/785)+u*(1+spread*3)+Math.sin(i+t);
+      const px=x+w*(forward ? .09-u*.28 : .91+u*.28), py=bob+w*.41*heel+u*(1+spread*3)+Math.sin(i+t);
       const opacity=.27*Math.sin(Math.PI*u)**.75*(.65+.35*proximity);
       c.strokeStyle='rgba(202,215,210,'+opacity+')';
       c.beginPath(); c.moveTo(px,py); c.lineTo(px+2+u*3,py+.3); c.stroke();
@@ -454,7 +449,7 @@ export async function voyageScene(canvas, base=BASE) {
     if (!race) for (const event of events) {
       const age=t-event;
       if (age<0 || age>14) continue;
-      const y=horizon+w*eyeHeight/34;
+      const y=374+30*near;
       for (let k=0;k<8;k++) {
         const delay=k*.085, dt=age-delay;
         if (dt<0) continue;
