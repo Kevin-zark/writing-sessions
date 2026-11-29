@@ -1,4 +1,4 @@
-import { portExposure } from './voyage-clock.js';
+import { departurePose, waterPose, portExposure } from './voyage-clock.js';
 import { prepareRain } from './voyage-rain.js';
 import { prepareFlags, prepareSails, prepareTelltale, voyageWind } from './voyage-flags.js';
 const BASE = new URL('../themes/pirate-voyage/', import.meta.url);
@@ -10,6 +10,31 @@ const arc=(x,a,b,c,d)=>between(x,a,b)*(1-between(x,c,d));
 const clamp = x => Math.max(0, Math.min(1, x));
 function ease(x) { x = clamp(x); return x * x * (3 - 2 * x); }
 
+// Add the adjoining open-water sector to the berth photograph. Overlapping
+// cloud and water strips share the original horizon and exclude the solar disc.
+function harborPanorama(image) {
+  const w=image.width, h=image.height;
+  const extension=Math.round(w*1.15);
+  const plate=document.createElement('canvas');
+  plate.width=w+extension; plate.height=h;
+  const g=plate.getContext('2d');
+  const tile=Math.round(w*.43), overlap=Math.round(w*.08);
+  g.drawImage(image,extension,0);
+  for(let right=extension+overlap, i=0;right>0;right-=tile-overlap,i++) {
+    const strip=document.createElement('canvas');
+    strip.width=tile; strip.height=h;
+    const ctx=strip.getContext('2d');
+    const source=i%2 ? w-tile : 0;
+    ctx.drawImage(image,source,0,tile,h,0,0,tile,h);
+    ctx.globalCompositeOperation='destination-in';
+    const feather=ctx.createLinearGradient(tile-overlap,0,tile,0);
+    feather.addColorStop(0,'#fff'); feather.addColorStop(1,'transparent');
+    ctx.fillStyle=feather; ctx.fillRect(0,0,tile,h);
+    g.drawImage(strip,right-tile,0);
+  }
+  return plate;
+}
+
 // Advect a photographic water surface in perspective. Displacement vanishes
 // at the horizon, with independent cross swells and shorter wind-driven chop.
 function waterSurface(image, width, viewWidth=image.width) {
@@ -18,7 +43,7 @@ function waterSurface(image, width, viewWidth=image.width) {
   const gl = surface.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: true });
   if (!gl) {
     const ctx=surface.getContext('2d');
-    return (t,distance,roughness,rain,heading=1) => {
+    return (t,distance,roughness,rain,heading,motion) => {
       const w=surface.width, h=surface.height;
       const origin=(image.width-viewWidth)*heading;
       ctx.drawImage(image,origin,0,viewWidth,image.height,0,0,w,h);
@@ -28,7 +53,7 @@ function waterSurface(image, width, viewWidth=image.width) {
         for (let y=h/2; y<h; y+=3) {
           const d=(2*y-h)/h, range=3.7/Math.max(.014,d);
           const ratio=range/(range+(0.5+1.2*roughness)*seconds);
-          const swell=Math.sin(.63*(range+distance*1.7)-.81*t);
+          const swell=Math.sin(.63*(range*Math.cos(motion.angle)+motion.z)+.39*(range*Math.sin(motion.angle)+motion.x)-.81*t);
           const sourceY=(.5+(y/h-.5+d*.018*swell*roughness)*ratio)*image.height;
           const sourceH=3*image.height/h*ratio;
           ctx.drawImage(image,origin+.61*viewWidth*(1-ratio),Math.min(image.height-sourceH,sourceY),
@@ -49,7 +74,7 @@ function waterSurface(image, width, viewWidth=image.width) {
   gl.attachShader(program, shader(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 uv; void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}'));
   gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `precision highp float;
     varying vec2 uv; uniform sampler2D sea; uniform float time; uniform float distanceClock; uniform float roughness; uniform float rainfall;
-    uniform vec2 seaWindow;
+    uniform vec2 seaWindow; uniform vec4 oceanPose;
     vec4 seaSample(vec2 q){
       return texture2D(sea,vec2(seaWindow.x+clamp(q.x,0.,1.)*seaWindow.y,q.y));
     }
@@ -64,7 +89,8 @@ function waterSurface(image, width, viewWidth=image.width) {
       // Intersect the sightline with the sea plane. A metre of swell
       // occupies many pixels by the rail and a fraction of one at the horizon.
       float range=3.7/max(.014,d);
-      vec2 world=vec2((q.x-.61)*range*2.6,range+distanceClock*1.7);
+      vec2 sight=vec2((q.x-.61)*range*2.6,range);
+      vec2 world=oceanPose.xy+vec2(dot(sight,oceanPose.zw),dot(sight,vec2(-oceanPose.w,oceanPose.z)));
       vec2 k1=vec2(.39,.63), k2=vec2(-.78,.46), k3=vec2(1.72,.94);
       float longWave=dot(world,k1)-time*.81;
       float crossWave=dot(world,k2)-time*1.08;
@@ -126,8 +152,10 @@ function waterSurface(image, width, viewWidth=image.width) {
   const roughnessUniform=gl.getUniformLocation(program,'roughness');
   const rainUniform=gl.getUniformLocation(program,'rainfall');
   const seaWindow=gl.getUniformLocation(program,'seaWindow');
+  const oceanPose=gl.getUniformLocation(program,'oceanPose');
   const span=viewWidth/image.width;
-  const render=(t,distance,roughness,rain,heading=1)=>{
+  const render=(t,distance,roughness,rain,heading,motion)=>{
+    gl.uniform4f(oceanPose,motion.x,motion.z,Math.cos(motion.angle),Math.sin(motion.angle));
     gl.uniform2f(seaWindow,(1-span)*heading,span);
     gl.uniform1f(rainUniform,rain); gl.uniform1f(roughnessUniform,roughness); gl.uniform1f(clock,t); gl.uniform1f(distanceClock,distance); gl.drawArrays(gl.TRIANGLE_STRIP,0,4); return surface; };
   render.dispose=()=>gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -162,7 +190,8 @@ export async function voyageScene(canvas, base=BASE) {
   // Keep the lighted deck at the same resolution as the source. Allow the
   // sea surfaces headroom for a fullscreen resize after playback has begun.
   const seaWidth=Math.min(sea.width,Math.max(canvas.width,1280,Math.round(screen.width*(devicePixelRatio||1))));
-  const water=waterSurface(sea,seaWidth), warmWater=waterSurface(sunny,seaWidth);
+  const water=waterSurface(harborPanorama(sea),seaWidth,sea.width);
+  const warmWater=waterSurface(harborPanorama(sunny),seaWidth,sunny.width);
   const tempest=waterSurface(art.storm,seaWidth), eveningSea=waterSurface(art['sunset-horizon'],seaWidth,sunny.width);
   function lightPlate(image,filter,sunset=false) {
     const plate=document.createElement('canvas');
@@ -196,28 +225,29 @@ export async function voyageScene(canvas, base=BASE) {
   const ocean=document.createElement('canvas');
   ocean.width=seaWidth; ocean.height=Math.round(seaWidth*9/16);
   const oceanCtx=ocean.getContext('2d');
-  function blendSea(t, distance, warm, storm, evening, roughness, rain, departureTurn) {
+  function blendSea(t, distance, warm, storm, evening, roughness, rain, departureTurn, bearing, motion) {
+    const sector=bearing/(Math.PI/2);
     // The final passage pans across one continuous horizon as the ship turns west.
     if (evening!=null) {
-      if (departureTurn>=1) return eveningSea(t,distance,roughness,rain,1-evening);
-      const anchorage=warmWater(t,distance,roughness,rain);
+      if (departureTurn>=1) return eveningSea(t,distance,roughness,rain,1-evening,motion);
+      const anchorage=warmWater(t,distance,roughness,rain,sector,motion);
       if (departureTurn<=0) return anchorage;
       oceanCtx.drawImage(anchorage,0,0);
       oceanCtx.globalAlpha=departureTurn;
-      oceanCtx.drawImage(eveningSea(t,distance,roughness,rain,1-evening),0,0);
+      oceanCtx.drawImage(eveningSea(t,distance,roughness,rain,1-evening,motion),0,0);
       oceanCtx.globalAlpha=1;
       return ocean;
     }
     if (storm>0) {
-      if (storm>=1) return tempest(t,distance,roughness,rain);
-      oceanCtx.drawImage(warmWater(t,distance,roughness,rain),0,0);
-      oceanCtx.globalAlpha=storm; oceanCtx.drawImage(tempest(t,distance,roughness,rain),0,0); oceanCtx.globalAlpha=1;
+      if (storm>=1) return tempest(t,distance,roughness,rain,1,motion);
+      oceanCtx.drawImage(warmWater(t,distance,roughness,rain,sector,motion),0,0);
+      oceanCtx.globalAlpha=storm; oceanCtx.drawImage(tempest(t,distance,roughness,rain,1,motion),0,0); oceanCtx.globalAlpha=1;
       return ocean;
     }
-    if (warm<=0) return water(t,distance,roughness,rain);
-    if (warm>=1) return warmWater(t,distance,roughness,rain);
-    oceanCtx.drawImage(water(t,distance,roughness,rain),0,0);
-    oceanCtx.globalAlpha=warm; oceanCtx.drawImage(warmWater(t,distance,roughness,rain),0,0); oceanCtx.globalAlpha=1;
+    if (warm<=0) return water(t,distance,roughness,rain,sector,motion);
+    if (warm>=1) return warmWater(t,distance,roughness,rain,sector,motion);
+    oceanCtx.drawImage(water(t,distance,roughness,rain,sector,motion),0,0);
+    oceanCtx.globalAlpha=warm; oceanCtx.drawImage(warmWater(t,distance,roughness,rain,sector,motion),0,0); oceanCtx.globalAlpha=1;
     return ocean;
   }
 
@@ -228,6 +258,13 @@ export async function voyageScene(canvas, base=BASE) {
   function project(x,z,height=0) {
     const scale=focal/z;
     return {x:630+(x-eyeX)*scale, y:horizon+(eyeHeight-height)*scale, scale};
+  }
+
+  function turnProject(x,z,pose) {
+    const dx=x-pose.x, dz=z-pose.z;
+    const cos=Math.cos(pose.yaw), sin=Math.sin(pose.yaw);
+    const depth=dx*sin+dz*cos;
+    return { ...project(dx*cos-dz*sin,Math.max(1,depth)), depth };
   }
 
   function reflected(img,x,y,w,t,opacity) {
@@ -280,7 +317,7 @@ export async function voyageScene(canvas, base=BASE) {
     post:{ridge:-62, skew:14, tender:-17},
     beach:{ridge:104, skew:-17}
   };
-  function landfall(name, approach, t) {
+  function landfall(name, approach, t, pose=null) {
     if (approach<=0) return;
     const img=name==='beach' ? duskBeach : flags(art[name],wind,windTime), berth=berths[name];
     // Keep the photographed shore at its native detail scale at the berth.
@@ -288,14 +325,15 @@ export async function voyageScene(canvas, base=BASE) {
     // Follow the channel on a shallow diagonal. Nearby moorings change bearing
     // against town, while the high ground lies another half kilometre inland.
     const center=-9+38*(1-approach);
-    const ridge=project(center+berth.ridge,range+525);
+    const view=pose ? (x,z)=>turnProject(x,z,pose) : project;
+    const ridge=view(center+berth.ridge,range+525);
     const ridgeWidth=555*ridge.scale;
     c.save(); c.globalAlpha=ease(approach*6)*.64;
     vessel(name==='beach' ? duskRidge : art.isles,ridge.x-ridgeWidth/2,ridge.y,ridgeWidth,0);
     c.globalAlpha=ease(approach*6);
     function shorePoint(u) {
       const bend=berth.skew*(u-.5)+6*Math.cos(u*Math.PI*2+.5);
-      return project(center+(u-.5)*110,range+bend);
+      return view(center+(u-.5)*110,range+bend);
     }
     let left=shorePoint(0);
     const height=110*img.height/img.width;
@@ -349,7 +387,7 @@ export async function voyageScene(canvas, base=BASE) {
     }
     c.globalAlpha=ease(approach*6);
     if (berth.tender!==undefined) {
-      const boat=project(berth.tender+.32*Math.sin(t*.14),range-32);
+      const boat=view(berth.tender+.32*Math.sin(t*.14),range-32);
       const w=5.4*boat.scale, bob=.09*boat.scale*Math.sin(t*.72+.8);
       reflected(art.tender,boat.x-w/2,boat.y+bob,w,t,.27);
       vessel(art.tender,boat.x-w/2,boat.y+bob,w,.016*Math.sin(t*.49));
@@ -382,19 +420,19 @@ export async function voyageScene(canvas, base=BASE) {
   haze.addColorStop(0,'rgba(94,113,120,.58)'); haze.addColorStop(1,'rgba(132,144,146,.49)');
   coast.fillStyle=haze; coast.fill();
 
-  function waterfront(travel) {
+  function waterfront(pose) {
     // The quay runs obliquely down the port edge of the channel. Project each
     // bay from its fixed position in metres; the lighthouse is at the outer end.
-    const columns=144, focal=790, eye=3.8, horizon=359;
+    const columns=144;
     const project=u=>{
-      const z=33+77*u-travel;
-      return { z, x:780+focal*(-66+42*u)/z, scale:focal/z };
+      const z=33+77*u;
+      return turnProject(-66+42*u+150*z/focal,z,pose);
     };
     for (let i=0;i<columns;i++) {
       const a=project(i/columns), b=project((i+1)/columns);
-      if (a.z<1 || b.z<1 || b.x < -60 || a.x>1332) continue;
+      if (a.depth<1 || b.depth<1 || b.x < -60 || a.x>1332) continue;
       const scale=(a.scale+b.scale)/2;
-      const h=13.8*scale, bottom=horizon+eye*scale;
+      const h=13.8*scale, bottom=horizon+eyeHeight*scale;
       c.drawImage(harbor,i*harbor.width/columns,0,harbor.width/columns,harbor.height,
         a.x,bottom-h,b.x-a.x+.6,h);
     }
@@ -553,18 +591,19 @@ export async function voyageScene(canvas, base=BASE) {
     const harborShelter=1-portExposure(leg,position);
     const waterShelter=Math.max(.91*harborShelter,protectedWater,leg===3 ? arrival*.68 : 0);
     const roughness=clamp((.28+.44*(1-warm)+.96*storm+.54*fairSwell)*(1-.83*waterShelter));
-    const surface=blendSea(t,distance,warm,storm,leg===3 ? evening : null,roughness,rain,between(progress,.025,.14));
-    c.drawImage(surface,-52,-30,1384,780);
     const travel=1.7*speedIntegral;
+    const pose=departurePose(leg,travel);
+    const surface=blendSea(t,distance,warm,storm,leg===3 ? evening : null,roughness,rain,between(progress,.04,.14),pose.bearing,waterPose(leg,pose));
+    c.drawImage(surface,-52,-30,1384,780);
     // Kilometres beyond the quay, the distant ridge barely changes bearing.
     if (leg===0) {
       c.globalAlpha=1-between(progress,.22,.52);
-      c.drawImage(land,-1520-travel*.22,281,2400,80); c.globalAlpha=1;
+      c.drawImage(land,-1520-travel*.22-1000*pose.yaw,281,2400,80); c.globalAlpha=1;
       if (position<100) {
-        waterfront(travel);
-        const z=50-travel;
-        if (z>5) {
-          const boat=project(-15,z), w=4.8*boat.scale;
+        waterfront(pose);
+        const boat=turnProject(-15,50,pose);
+        if (boat.depth>5 && boat.x>-100 && boat.x<1380) {
+          const w=4.8*boat.scale;
           const y=boat.y+.06*boat.scale*Math.sin(t*.82);
           reflected(art.tender,boat.x-w/2,y,w,t,.19);
           vessel(art.tender,boat.x-w/2,y,w,.018*Math.sin(t*.6));
@@ -587,7 +626,7 @@ export async function voyageScene(canvas, base=BASE) {
       }
       seaStacks(progress,.48,.78,t);
     } else {
-      landfall(ports[leg-1],1-between(progress,0,.15),t);
+      if (progress<.15) landfall(ports[leg-1],1,t,pose);
       seaStacks(progress,.12,.41,t);
       if (leg!==2) seaStacks(progress,.57,.83,t);
       if (leg===1 || leg===3) pirateRun(progress,t,leg===3,events);
