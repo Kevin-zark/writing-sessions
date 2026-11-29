@@ -519,16 +519,36 @@ export async function voyageScene(canvas, base=BASE) {
   function pirateRun(p,t,race,events) {
     const presence=race ? arc(p,.17,.34,.82,.93) : arc(p,.26,.39,.73,.85);
     if (!presence) return;
-    const near=race ? between(p,.27,.68) : between(p,.30,.59);
-    const w=(race ? 220 : 340)*near+42;
+    // The pursuer gains in bursts, holds the same quarter to exchange fire,
+    // then falls astern when we reach the lee of the headland.
+    const gain=.24*between(p,.29,.43)+.28*between(p,.48,.57)+.48*between(p,.625,.665);
+    const near=race ? between(p,.27,.68) : gain*(1-.85*between(p,.674,.845));
+    const w=(race ? 220 : 575)*near+42;
     const x=race ? 340+140*Math.sin(p*9)-620*between(p,.72,.92)
-                 : 1050-850*between(p,.26,.66)-590*between(p,.68,.86);
+                 : -115+410*gain+45*gain*Math.sin((p-.63)*135)-560*between(p,.674,.85);
     c.save(); c.globalAlpha=presence;
     passShip(art.pirate,x,w,near,t,true);
     if (!race) for (const event of events) {
       const age=t-event;
       if (age<0 || age>14) continue;
       const y=374+30*near;
+      // Two near misses land between the vessels. The plume rises quickly,
+      // collapses into spray and leaves an expanding ring in the swell.
+      for(let j=0;j<2;j++){
+        const dt=age-1.05-j*.82;
+        if(dt<=0 || dt>=3.6) continue;
+        const sx=670+110*j-12*dt, sy=y+18+13*j+2*Math.sin(t*.72);
+        const height=50*(1-Math.exp(-10*dt))*Math.exp(-1.9*dt);
+        c.save(); c.globalAlpha*=1-dt/3.6;
+        c.strokeStyle='rgba(214,233,227,.64)'; c.lineWidth=1.2;
+        c.beginPath(); c.ellipse(sx,sy,2+dt*14,1+dt*2.3,0,0,Math.PI*2); c.stroke();
+        for(let n=0;n<34;n++){
+          const spread=Math.sin(n*31.7), fraction=(n+.5)/34;
+          c.fillStyle='rgba(225,241,236,'+(.26+.32*fraction)+')';
+          c.beginPath(); c.ellipse(sx+spread*(2+dt*11)*fraction,sy-height*fraction*(1-.4*Math.abs(spread)),2.4,1.5+2*fraction,spread*.6,0,Math.PI*2); c.fill();
+        }
+        c.restore();
+      }
       for (let k=0;k<8;k++) {
         const delay=k*.085, dt=age-delay;
         if (dt<0) continue;
@@ -585,13 +605,16 @@ export async function voyageScene(canvas, base=BASE) {
     const speedIntegral=position<ramp ? position*position/(2*ramp)
       : position>legSeconds-ramp ? legSeconds-ramp-(legSeconds-position)**2/(2*ramp)
       : position-ramp/2;
-    const distance=leg*(legSeconds-ramp)+speedIntegral;
+    // Build speed into the escape and bleed it off in shelter. The added
+    // distance returns smoothly to zero before the next harbor clock handoff.
+    const chaseAdvance=leg===1 ? 73*arc(progress,.51,.675,.69,.88) : 0;
+    const distance=leg*(legSeconds-ramp)+speedIntegral+chaseAdvance;
     // Harbor walls shelter short breakers. Offshore rain, exposed headlands
     // and the squall build up to the full storm surface on the same clock.
     const harborShelter=1-portExposure(leg,position);
     const waterShelter=Math.max(.91*harborShelter,protectedWater,leg===3 ? arrival*.68 : 0);
     const roughness=clamp((.28+.44*(1-warm)+.96*storm+.54*fairSwell)*(1-.83*waterShelter));
-    const travel=1.7*speedIntegral;
+    const travel=1.7*(speedIntegral+chaseAdvance);
     const pose=departurePose(leg,travel);
     const surface=blendSea(t,distance,warm,storm,leg===3 ? evening : null,roughness,rain,between(progress,.04,.14),pose.bearing,waterPose(leg,pose));
     c.drawImage(surface,-52,-30,1384,780);
