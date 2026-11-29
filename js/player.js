@@ -129,21 +129,23 @@ export class Player {
   }
 
   /** Call synchronously from a tap handler. */
-  async start() {
+  async start(position = 0) {
+    this.clock.seek(position);
     const a = this.audio;
     a.unlock();                                    // audio context inside the gesture
     this.silent = new Audio(this.base.replace(/themes\/[^/]+\/$/, '') + 'assets/silence.mp3'); this.silent.loop = true;
     this.silent.play().catch(() => {});            // keeps the audio session + lock-screen controls alive
     this._acquireWake();
     if (this.v2) {
-      const l0 = legAt(this.plan, 0), legs = this.m.legs;
+      const l0 = legAt(this.plan, position), legs = this.m.legs;
+      const initialItem = itemAt(this.plan, position);
       // decode only the layers the first views need; the rest decode one by one in the background (iOS memory)
-      const first = []; for (const it of this.plan.items.slice(0, 8)) for (const l of (it.ambience || [])) if (!first.includes(l.layer)) first.push(l.layer);
+      const first = []; for (const it of this.plan.items.slice(initialItem, initialItem + 8)) for (const l of (it.ambience || [])) if (!first.includes(l.layer)) first.push(l.layer);
       for (const leg of legs) for (const cue of leg.cues || []) if (!first.includes(cue.layer)) first.push(cue.layer);
       const [amb, pool] = await Promise.all([
         a.loadAmbienceLib(this.m.ambienceLib, this.base, first),
         a.loadMusicPool(legs[l0].id, legs[l0].music, this.base),
-        this.stage.update(itemAt(this.plan, 0), 0),
+        this.stage.update(initialItem, position),
       ]);
       this.loaded = { music: pool.length, amb: amb > 0, layers: amb, errors: a.loadErrors || [] };
       a.setVolumes({ music: this.s.musicVol, amb: this.s.ambVol, chime: this.s.chimeVol });
@@ -151,7 +153,7 @@ export class Player {
       a.startLayers(); a.keepAlive = true;
       this._nudge = () => { if (!this.paused && !this.finished) { this.audio.resume(); this.stage.resume(); } };
       this.root.addEventListener('pointerdown', this._nudge);
-      this._applyItem(itemAt(this.plan, 0), true);
+      this._applyItem(initialItem, true);
     } else {
       const firstScene = sceneAt(this.plan, 0);
       const [loaded] = await Promise.all([a.loadTheme(this.m, this.base), this.stage.show(firstScene, { instant: true })]);
@@ -163,8 +165,8 @@ export class Player {
     this.el.prep.classList.add('gone');
     a.bindSession({ tl: this.tl, plan: this.plan, legs: this.m.legs, base: this.base, speed: this.speed });
     this.clock.follow(() => this.audio.audioPos());
-    this.clock.start(0);
-    a.seekTo(0).catch(() => {});
+    this.clock.start(position);
+    a.seekTo(position).catch(() => {});
     this._mediaSession();
     this._tick();
     this.timer = setInterval(() => this._tick(), 200);

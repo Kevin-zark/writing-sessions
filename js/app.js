@@ -1,4 +1,5 @@
 import { PRESETS, DEFAULT_SETTINGS, clampCfg, buildTimeline, fmtTotal, INTRO_SEC } from './engine.js';
+import { passageCueTime } from './voyage-clock.js';
 import { Player } from './player.js';
 import { SessionAudio } from './audio.js';
 import { buildRequest, submitRequest, loadRequests, saveRequests, mailtoUrl } from './request.js';
@@ -58,20 +59,23 @@ function openSheet(t) {
       ${presetChips()}
       <p class="sum" id="sheet-sum">${s.text} · about ${s.total} total${settings.intro ? '' : ' · no intro'}${settings.outro ? '' : ' · no outro'}</p>
       <button class="btn big" id="begin">Begin session</button>
+      ${t.id === 'pirate-voyage' ? '<button class="btn ghost" id="diner-approach">Play the diner approach</button>' : ''}
       <p class="muted small center">Tap to start — sound begins when you do. <a href="#" id="to-settings">Custom lengths in Settings</a></p>
     </div>`;
   sh.querySelector('.sheet-x').onclick = () => sh.hidden = true;
   sh.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { applyPreset(b.dataset.preset); renderLibrary(); openSheet(t); });
   $('#to-settings').onclick = (e) => { e.preventDefault(); sh.hidden = true; setTab('settings'); };
+  const approach = sh.querySelector('#diner-approach');
+  if (approach) approach.onclick = () => { sh.hidden = true; begin(t, true); };
   $('#begin').onclick = () => { sh.hidden = true; begin(t); };
 }
-function begin(t) {
+function begin(t, dinerApproach = false) {
   const base = `${ASSET}themes/${t.id}/`;
-  player = new Player({ root: $('#player'), manifest: t, base, settings: { ...clampCfg(settings), intro: settings.intro, outro: settings.outro,
+  player = new Player({ root: $('#player'), manifest: t, base, settings: { ...(dinerApproach ? DEFAULT_SETTINGS : clampCfg(settings)),
     musicVol: settings.musicVol, ambVol: settings.ambVol, chimeVol: settings.chimeVol, wakeLock: settings.wakeLock },
     speed: SPEED, audio, onExit: () => { player = null; document.body.classList.remove('playing'); } });
   document.body.classList.add('playing');
-  player.start();                       // synchronous part runs inside this tap
+  player.start(dinerApproach ? passageCueTime(player.plan, 3, .74) : 0);
 }
 
 function stepper(id, label, val, min, max, step = 1, unit = '') {
